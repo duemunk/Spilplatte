@@ -3,7 +3,7 @@ window.HI_RES = true;
 
 var theme = { background: "#1e3a5f", accent: "#9fd3ff", text: "#fff", snow: "#eef5fb" };
 
-var phase = "klar"; // klar | loeb | fanget | butik
+var phase = "klar"; // klar | loeb | fanget | butik | bank
 var t = 0;
 
 var deer = { x: 512, y: 360, jumpT: 0, stumbleT: 0, heading: 0 };
@@ -15,9 +15,17 @@ var hornL = { held: false, gx: 0, gy: 0, x: 0, y: 0 };
 var hornR = { held: false, gx: 0, gy: 0, x: 0, y: 0 };
 var JUMP_BTN = { x: 412, y: 640, w: 200, h: 110 };
 var jumpDown = false;
-var AGAIN_BTN = { x: 222, y: 520, w: 280, h: 100 };
-var SHOP_BTN2 = { x: 522, y: 520, w: 280, h: 100 };
-var SHOP_BTN = { x: 387, y: 330, w: 250, h: 76 };
+var AGAIN_BTN = { x: 232, y: 490, w: 270, h: 90 };
+var SHOP_BTN2 = { x: 522, y: 490, w: 270, h: 90 };
+var BANK_BTN2 = { x: 377, y: 595, w: 270, h: 90 };
+var SHOP_BTN = { x: 252, y: 330, w: 250, h: 76 };
+var BANK_BTN = { x: 522, y: 330, w: 250, h: 76 };
+var DEPOSIT_BTN = { x: 132, y: 420, w: 360, h: 100 };
+var WITHDRAW_BTN = { x: 532, y: 420, w: 360, h: 100 };
+var BANK_RUNS = 3;
+var bank = 0;
+var bankRuns = 0;
+var bankDoubled = false;
 var CLOSE_BTN = { x: 940, y: 16, w: 64, h: 64 };
 var RUN_BTN = { x: 362, y: 640, w: 300, h: 100 };
 
@@ -74,6 +82,8 @@ function setup() {
   ownedDeer = load("ejerRensdyr", [0]);
   boughtThings = load("koebt", []);
   wornThings = load("paa", []);
+  bank = load("bank", 0);
+  bankRuns = load("bankTure", 0);
   if (!DEERS[chosenDeer] || ownedDeer.indexOf(chosenDeer) < 0) chosenDeer = 0;
   for (var i = 0; i < 8; i++) {
     trees.push({ x: 55, y: i * 110 });
@@ -166,6 +176,8 @@ function update(dt) {
       if (deer.jumpT > 0) {
         var won = river ? 10 : 5;
         coinsRun += won;
+        coins += won;
+        save("penge", coins);
         popups.push({ x: river ? deer.x : o.x, y: deer.y - 70, life: 1, txt: "+" + won + " 💰", color: "#b7791f" });
         sfx("mont");
       } else {
@@ -204,8 +216,14 @@ function update(dt) {
 
 function caught() {
   phase = "fanget";
-  coins += coinsRun;
+
   save("penge", coins);
+  bankDoubled = false;
+  if (bank > 0) {
+    bankRuns++;
+    if (bankRuns >= BANK_RUNS) { bank *= 2; bankRuns = 0; bankDoubled = true; save("bank", bank); }
+    save("bankTure", bankRuns);
+  }
   var m = Math.floor(metres);
   if (m > record) { record = m; save("rekord", record); }
   hornL.held = false; hornR.held = false;
@@ -248,6 +266,7 @@ function draw() {
   clear(theme.snow);
   var i;
   if (phase === "butik") { drawShop(); return; }
+  if (phase === "bank") { drawBank(); return; }
   for (i = 0; i < marks.length; i++) box(marks[i].x, marks[i].y, 6, 26, "#d6e6f5");
   box(0, 0, 150, 768, "#dfeaf3");
   box(874, 0, 150, 768, "#dfeaf3");
@@ -272,6 +291,7 @@ function draw() {
     text("👆 Hold på hornene for at løbe", 512, 232, 34, theme.accent);
     text("Hop over ting og floder og få 💰", 512, 284, 34, "#ffd34e");
     drawButton(SHOP_BTN, "🛒 Butik", "#d69e2e");
+    drawButton(BANK_BTN, "🏦 Bank", "#805ad5");
   }
   if (phase === "fanget") drawCaught();
 }
@@ -427,7 +447,7 @@ function drawWolves() {
 
 function drawHud() {
   text(Math.floor(metres) + " m", 512, 40, 44, theme.background);
-  text("💰 " + (coins + coinsRun), 700, 40, 40, "#b7791f");
+  text("💰 " + coins, 700, 40, 40, "#b7791f");
 
   circle(RADAR.x, RADAR.y, RADAR.r + 6, "#ffffff");
   var close = gap < 12;
@@ -467,13 +487,52 @@ function drawControls() {
 }
 
 function drawCaught() {
-  box(212, 140, 600, 500, "rgba(30,58,95,0.92)");
+  box(212, 120, 600, 590, "rgba(30,58,95,0.92)");
   text("🐺 Ulvene fangede dig!", 512, 200, 52, "#fff");
   text("Du løb " + Math.floor(metres) + " m", 512, 275, 40, theme.accent);
   text("🏆 Rekord: " + record + " m", 512, 330, 36, "#ffd34e");
   text("💰 +" + coinsRun + "   (i alt " + coins + ")", 512, 395, 36, "#ffd34e");
   drawButton(AGAIN_BTN, "🔁 Løb igen", "#38a169");
   drawButton(SHOP_BTN2, "🛒 Butik", "#d69e2e");
+  drawButton(BANK_BTN2, "🏦 Bank", "#805ad5");
+  if (bankDoubled) text("🏦 Banken fordoblede dine penge! 🎉", 512, 452, 32, "#9ae6b4");
+}
+
+// ---------- bank ----------
+
+function drawBank() {
+  clear("#2d2350");
+  text("🏦 Bank", 512, 48, 56, "#fff");
+  drawButton(CLOSE_BTN, "✖️", "#44337a");
+  text("Sæt penge i banken.", 512, 130, 36, "#e9d8fd");
+  text("Når du har løbet " + BANK_RUNS + " ture, bliver de til det dobbelte! 🎉", 512, 178, 32, "#e9d8fd");
+  text("💰 I lommen", 312, 260, 34, "#fff");
+  text("" + coins, 312, 330, 64, "#ffd34e");
+  text("🏦 I banken", 712, 260, 34, "#fff");
+  text("" + bank, 712, 330, 64, "#9ae6b4");
+  drawButton(DEPOSIT_BTN, "⬇️ Sæt alt ind", coins > 0 ? "#38a169" : "#5a5a7a");
+  drawButton(WITHDRAW_BTN, "⬆️ Hæv alt", bank > 0 ? "#d69e2e" : "#5a5a7a");
+  if (bank > 0) {
+    var dots = "";
+    for (var i = 0; i < BANK_RUNS; i++) dots += i < bankRuns ? "🦌" : "⚪";
+    text("Ture: " + dots, 512, 570, 40, "#fff");
+  }
+  drawButton(RUN_BTN, "🦌 Løb!", "#38a169");
+}
+
+function bankTap(x, y) {
+  if (inBox(x, y, CLOSE_BTN) || inBox(x, y, RUN_BTN)) { reset(); sfx("klik"); return; }
+  if (inBox(x, y, DEPOSIT_BTN) && coins > 0) {
+    if (bank === 0) bankRuns = 0;
+    bank += coins; coins = 0;
+    sfx("mont");
+  } else if (inBox(x, y, WITHDRAW_BTN) && bank > 0) {
+    coins += bank; bank = 0; bankRuns = 0;
+    sfx("mont");
+  } else return;
+  save("penge", coins);
+  save("bank", bank);
+  save("bankTure", bankRuns);
 }
 
 function drawButton(b, label, color) {
@@ -583,12 +642,15 @@ function nearestHeld(x, y) {
 
 function onTap(x, y) {
   if (phase === "butik") { shopTap(x, y); return; }
+  if (phase === "bank") { bankTap(x, y); return; }
   if (phase === "fanget") {
     if (inBox(x, y, AGAIN_BTN)) { reset(); sfx("klik"); }
     if (inBox(x, y, SHOP_BTN2)) { phase = "butik"; sfx("klik"); }
+    if (inBox(x, y, BANK_BTN2)) { phase = "bank"; sfx("klik"); }
     return;
   }
   if (phase === "klar" && inBox(x, y, SHOP_BTN)) { phase = "butik"; sfx("klik"); return; }
+  if (phase === "klar" && inBox(x, y, BANK_BTN)) { phase = "bank"; sfx("klik"); return; }
   if (inBox(x, y, JUMP_BTN)) { jumpDown = true; jump(); return; }
   if (y < 420) return;
   if (x < 512 && !hornL.held) grab(hornL, x, y);
