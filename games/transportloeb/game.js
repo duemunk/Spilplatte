@@ -62,19 +62,27 @@ var CARS = [
 var showDyr = false;
 
 // ---- Bane (vejen) ----
-var TRACK = [
-  { x: 512, y: 470 },
-  { x: 220, y: 400 },
-  { x: 800, y: 320 },
-  { x: 220, y: 230 },
-  { x: 800, y: 150 },
-  { x: 512, y: 70 }
+var TRACK = [];
+var LEVELS = 12;
+var level = 1;
+var won = {};
+var WORLDS = [
+  { n: "Græs",  e: "🌳", bg: "#8bc34a", road: "#6f6f6f", edge: "#4d4d4d", obs: ["🚧", "💦"] },
+  { n: "Ørken", e: "🏜️", bg: "#e6c27a", road: "#b98a4e", edge: "#8a6234", obs: ["🌵", "🐍"] },
+  { n: "Sne",   e: "❄️", bg: "#eef4fa", road: "#a9b6c4", edge: "#7d8a99", obs: ["⛄", "🌲"] },
+  { n: "Vand",  e: "🌊", bg: "#2f7fc8", road: "#78c2ef", edge: "#1d5f9e", obs: ["🦈", "🐙"] },
+  { n: "By",    e: "🏙️", bg: "#8a929e", road: "#3b3f47", edge: "#23262c", obs: ["🚧", "🛢️"] }
 ];
+var SHAPES = ["Zigzag", "Rundbane", "Slange"];
+var world = WORLDS[0];
+var seed = 1;
+function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+function rr(a, b) { return a + rnd() * (b - a); }
 var ROAD_W = 92;
 var HIT_R = 88;
 
 // ---- Tilstande ----
-var phase = "garage";        // garage | soeg | countdown | loeb | resultat
+var phase = "garage";        // garage | soeg | baner | countdown | loeb | resultat
 var query = "";
 var selected = 0;
 
@@ -186,32 +194,55 @@ function setup() {
   selected = (typeof saved === "number" && saved >= 0 && saved < CARS.length) ? saved : 0;
   showDyr = !!CARS[selected].dyr;
 
-  buildObstacles();
+  won = load("vundet", {}) || {};
+  var savedLevel = load("bane", 1);
+  buildLevel(savedLevel >= 1 && savedLevel <= LEVELS ? savedLevel : 1);
 }
 
-function newTrack() {
-  var leftFirst = Math.random() < 0.5;
-  TRACK[0] = { x: Math.round(random(420, 600)), y: 470 };
-  for (var i = 1; i < TRACK.length - 1; i++) {
-    var left = (i % 2 === 1) === leftFirst;
-    TRACK[i] = { x: Math.round(left ? random(190, 360) : random(660, 830)), y: 470 - i * 80 };
+function buildLevel(n) {
+  level = n;
+  world = WORLDS[(n - 1) % WORLDS.length];
+  seed = n * 7919 + 1;
+  var shape = (n - 1) % SHAPES.length;
+  var i;
+  TRACK = [];
+  if (shape === 0) {
+    var leftFirst = rnd() < 0.5;
+    TRACK.push({ x: rr(420, 600), y: 470 });
+    for (i = 1; i < 5; i++) {
+      var left = (i % 2 === 1) === leftFirst;
+      TRACK.push({ x: left ? rr(190, 360) : rr(660, 830), y: 470 - i * 80 });
+    }
+    TRACK.push({ x: rr(400, 620), y: 70 });
+  } else if (shape === 1) {
+    var rx = rr(300, 350), ry = rr(170, 190), dirSign = rnd() < 0.5 ? 1 : -1;
+    for (i = 0; i <= 10; i++) {
+      var ang = Math.PI / 2 + dirSign * i * (Math.PI * 2 * 0.85 / 10);
+      TRACK.push({ x: 512 + Math.cos(ang) * rx, y: 275 + Math.sin(ang) * ry });
+    }
+  } else {
+    var amp = rr(220, 310), freq = rr(0.8, 1.2), ph = rr(0, 6.28), base = Math.sin(ph) * amp;
+    for (i = 0; i <= 8; i++) {
+      TRACK.push({ x: 512 + Math.sin(i * freq + ph) * amp - base * (1 - i / 8), y: 460 - i * 48.75 });
+    }
   }
-  TRACK[TRACK.length - 1] = { x: Math.round(random(400, 620)), y: 70 };
-  buildObstacles();
-}
-
-function buildObstacles() {
   obstacles = [];
-  var spots = [1, 2, 3, 4];
-  for (var s = 0; s < spots.length; s++) {
-    var a = TRACK[spots[s]];
-    var b = TRACK[spots[s] + 1];
-    var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  var count = Math.min(14, 2 + n);
+  for (var k = 0, tries = 0; obstacles.length < count && tries < 200; tries++) {
+    var seg = 1 + Math.floor(rnd() * (TRACK.length - 3));
+    var a = TRACK[seg], b = TRACK[seg + 1];
+    var t = rr(0.25, 0.75);
     var dx = b.x - a.x, dy = b.y - a.y;
     var len = Math.sqrt(dx * dx + dy * dy) || 1;
-    var px = -dy / len, py = dx / len;
-    var off = (s % 2 === 0 ? 1 : -1) * 26;
-    obstacles.push({ x: mx + px * off, y: my + py * off, r: 26, cool: 0 });
+    var off = (rnd() < 0.5 ? 1 : -1) * rr(0, 30);
+    var ox = a.x + dx * t - dy / len * off, oy = a.y + dy * t + dx / len * off;
+    var crowded = false;
+    for (var j = 0; j < obstacles.length; j++) {
+      if (distance(ox, oy, obstacles[j].x, obstacles[j].y) < 90) crowded = true;
+    }
+    if (crowded) continue;
+    obstacles.push({ x: ox, y: oy, r: 26, cool: 0, e: world.obs[k % 2] });
+    k++;
   }
 }
 
@@ -332,7 +363,7 @@ function update(dt) {
     var at = TRACK[ai.wp];
     var ax = at.x - ai.x, ay = at.y - ai.y;
     var ad = Math.sqrt(ax * ax + ay * ay);
-    var aiSpeed = 190;
+    var aiSpeed = 168 + level * 5;
     var progDiff = hero.wp - ai.wp;
     if (progDiff > 1) aiSpeed += 12;
     else if (progDiff < -1) aiSpeed -= 10;
@@ -349,6 +380,7 @@ function update(dt) {
 function finishRace(win) {
   resultWin = win;
   phase = "resultat";
+  if (win) { won[level] = true; save("vundet", won); }
   heldDir = null;
   sfx(win ? "sejr" : "tab");
 }
@@ -377,6 +409,7 @@ function triggerStunt() {
 function draw() {
   if (phase === "garage") { drawGarage(); return; }
   if (phase === "soeg") { drawSoeg(); return; }
+  if (phase === "baner") { drawBaner(); return; }
   drawRace();
   if (phase === "resultat") drawResult();
 }
@@ -466,16 +499,39 @@ function drawSoeg() {
   text("Søg på dansk — tryk på bogstaverne", W / 2, 600, 22, "#3c5a1e");
 }
 
+// ---- Banevælger ----
+var LV = { cols: 4, w: 200, h: 140, gap: 20, x0: 82, y0: 100 };
+function levelRect(i) {
+  var c = i % LV.cols, r = Math.floor(i / LV.cols);
+  return { x: LV.x0 + c * (LV.w + LV.gap), y: LV.y0 + r * (LV.h + LV.gap) };
+}
+function drawBaner() {
+  clear(theme.grass);
+  text("🗺️ Vælg bane", W / 2, 44, 44, theme.text);
+  for (var i = 0; i < LEVELS; i++) {
+    var n = i + 1, wd = WORLDS[i % WORLDS.length], rc = levelRect(i);
+    if (n === level) rrect(rc.x - 6, rc.y - 6, LV.w + 12, LV.h + 12, 22, theme.accent);
+    rrect(rc.x, rc.y, LV.w, LV.h, 18, wd.bg);
+    emoji(wd.e, rc.x + 50, rc.y + 50, 54);
+    text(n + "", rc.x + 140, rc.y + 50, 52, theme.dark);
+    text(wd.n + " · " + SHAPES[i % SHAPES.length], rc.x + LV.w / 2, rc.y + 112, 22, theme.dark);
+    if (won[n]) emoji("⭐", rc.x + LV.w - 18, rc.y + 18, 30);
+  }
+  text("Jo højere tal, jo sværere 💪", W / 2, 600, 24, "#2d4a14");
+  rrect(W / 2 - 160, 650, 320, 76, 20, theme.panel);
+  text("⬅️ Garage", W / 2, 688, 34, "#ffffff");
+}
+
 // ---- Løb ----
 function drawRace() {
-  clear(theme.grass);
+  clear(world.bg);
 
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  ctx.strokeStyle = theme.roadEdge;
+  ctx.strokeStyle = world.edge;
   ctx.lineWidth = ROAD_W + 14;
   strokeTrack();
-  ctx.strokeStyle = theme.road;
+  ctx.strokeStyle = world.road;
   ctx.lineWidth = ROAD_W;
   strokeTrack();
 
@@ -483,7 +539,7 @@ function drawRace() {
   text("START", TRACK[0].x, TRACK[0].y - 52, 24, "#ffffff");
 
   for (var i = 0; i < obstacles.length; i++) {
-    emoji("🚧", obstacles[i].x, obstacles[i].y, 46);
+    emoji(obstacles[i].e, obstacles[i].x, obstacles[i].y, 46);
   }
 
   drawVehicle(ai.x, ai.y, CARS[aiCar].e, theme.ai, false);
@@ -643,7 +699,7 @@ function drawResult() {
   rrect(W / 2 - 430, 420, 270, 84, 20, theme.button);
   text("🔁 Kør igen", W / 2 - 295, 462, 32, "#ffffff");
   rrect(W / 2 - 135, 420, 270, 84, 20, theme.player);
-  text("🗺️ Ny bane", W / 2, 462, 32, "#ffffff");
+  text("➡️ Næste bane", W / 2, 462, 32, "#ffffff");
   rrect(W / 2 + 160, 420, 270, 84, 20, theme.panel);
   text("🔧 Garage", W / 2 + 295, 462, 32, "#ffffff");
 }
@@ -654,6 +710,7 @@ function drawResult() {
 function onTap(x, y) {
   if (phase === "garage") garageTap(x, y);
   else if (phase === "soeg") soegTap(x, y);
+  else if (phase === "baner") banerTap(x, y);
   else if (phase === "loeb") loebTap(x, y);
   else if (phase === "resultat") resultatTap(x, y);
 }
@@ -687,10 +744,23 @@ function garageTap(x, y) {
     }
   }
   if (y >= 660 && y <= 736) {
-    if (x >= W / 2 - 160 && x <= W / 2 + 160) { startRace(); return; }
+    if (x >= W / 2 - 160 && x <= W / 2 + 160) { phase = "baner"; sfx("klik"); return; }
     if (x >= 60 && x <= 310 && showDyr) { showDyr = false; query = ""; sfx("pop"); return; }
     if (x >= W - 310 && x <= W - 60 && !showDyr) { showDyr = true; query = ""; sfx("pop"); return; }
   }
+}
+
+function banerTap(x, y) {
+  for (var i = 0; i < LEVELS; i++) {
+    var rc = levelRect(i);
+    if (x >= rc.x && x <= rc.x + LV.w && y >= rc.y && y <= rc.y + LV.h) {
+      buildLevel(i + 1);
+      save("bane", level);
+      startRace();
+      return;
+    }
+  }
+  if (x >= W / 2 - 160 && x <= W / 2 + 160 && y >= 650 && y <= 726) phase = "garage";
 }
 
 function soegTap(x, y) {
@@ -742,6 +812,6 @@ function loebPress(x, y) {
 function resultatTap(x, y) {
   if (y < 420 || y > 504) return;
   if (x >= W / 2 - 430 && x <= W / 2 - 160) { startRace(); return; }
-  if (x >= W / 2 - 135 && x <= W / 2 + 135) { newTrack(); startRace(); return; }
+  if (x >= W / 2 - 135 && x <= W / 2 + 135) { buildLevel(level % LEVELS + 1); save("bane", level); startRace(); return; }
   if (x >= W / 2 + 160 && x <= W / 2 + 430) { phase = "garage"; }
 }
