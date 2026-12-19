@@ -43,6 +43,9 @@ var wornThings = [];
 var shopMsg = "";
 var shopMsgT = 0;
 
+var bellStep = 0;
+var bellWait = 0.5;
+
 var wolfTrips = [];
 var wolfSlowT = 0;
 var nextRiver = 120;
@@ -174,6 +177,15 @@ function update(dt) {
     if (o.y > 820) obstacles.splice(i, 1);
   }
 
+  if (wears("klokke", wornThings)) {
+    bellWait -= dt;
+    if (bellWait <= 0) {
+      ring(bellStep % 2 === 0);
+      bellStep++;
+      bellWait = bellStep % 4 === 0 ? 1.6 : 0.4;
+    }
+  }
+
   for (i = wolfTrips.length - 1; i >= 0; i--) {
     wolfTrips[i].wait -= dt;
     if (wolfTrips[i].wait <= 0) {
@@ -198,6 +210,13 @@ function caught() {
   if (m > record) { record = m; save("rekord", record); }
   hornL.held = false; hornR.held = false;
   sfx("tab");
+}
+
+// Ding (high) or dong (low): a tone plus a softer overtone sounds like a bell.
+function ring(high) {
+  var pitch = high ? 1318 : 988;
+  beep(pitch, 0.7);
+  beep(pitch * 2, 0.35);
 }
 
 function jump() {
@@ -518,6 +537,7 @@ function shopTap(x, y) {
   for (i = 0; i < THINGS.length; i++) {
     if (!inBox(x, y, thingTile(i))) continue;
     var id = THINGS[i].id;
+    if (id === "klokke") { ring(true); setTimeout(function () { ring(false); }, 400); }
     if (boughtThings.indexOf(id) < 0) {
       if (!pay(THINGS[i].pris)) return;
       boughtThings.push(id);
