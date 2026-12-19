@@ -3,10 +3,10 @@ window.HI_RES = true;
 
 var theme = { background: "#1e3a5f", accent: "#9fd3ff", text: "#fff", snow: "#eef5fb" };
 
-var phase = "klar"; // klar | loeb | fanget
+var phase = "klar"; // klar | loeb | fanget | butik
 var t = 0;
 
-var deer = { x: 512, y: 360, jumpT: 0, stumbleT: 0 };
+var deer = { x: 512, y: 360, jumpT: 0, stumbleT: 0, heading: 0 };
 var JUMP_TIME = 0.75;
 
 var LEFT_GRIP = { x: 150, y: 620 };
@@ -15,7 +15,37 @@ var hornL = { held: false, gx: 0, gy: 0, x: 0, y: 0 };
 var hornR = { held: false, gx: 0, gy: 0, x: 0, y: 0 };
 var JUMP_BTN = { x: 412, y: 640, w: 200, h: 110 };
 var jumpDown = false;
-var AGAIN_BTN = { x: 352, y: 520, w: 320, h: 100 };
+var AGAIN_BTN = { x: 222, y: 520, w: 280, h: 100 };
+var SHOP_BTN2 = { x: 522, y: 520, w: 280, h: 100 };
+var SHOP_BTN = { x: 387, y: 330, w: 250, h: 76 };
+var CLOSE_BTN = { x: 940, y: 16, w: 64, h: 64 };
+var RUN_BTN = { x: 362, y: 640, w: 300, h: 100 };
+
+var DEERS = [
+  { navn: "Brun", pris: 0, body: "#8b5a2b", head: "#9c6a38", nose: "#2b1a0c", spots: "#f3ead8" },
+  { navn: "Hvid", pris: 50, body: "#f2f2f2", head: "#ffffff", nose: "#555555", spots: "" },
+  { navn: "Rudolf", pris: 100, body: "#7a4a22", head: "#8b5a2b", nose: "#ff2a2a", spots: "#f3ead8" },
+  { navn: "Sølv", pris: 150, body: "#9aa5b1", head: "#b4bec8", nose: "#333333", spots: "#e8edf2" },
+  { navn: "Sort", pris: 200, body: "#2d2a28", head: "#3d3936", nose: "#111111", spots: "#8a8178" },
+  { navn: "Guld", pris: 400, body: "#d4a017", head: "#e6b82e", nose: "#7a5a00", spots: "#fff3b0" }
+];
+var THINGS = [
+  { id: "kane", navn: "Kane", e: "🛷", pris: 150 },
+  { id: "hue", navn: "Nissehue", e: "🎅", pris: 50 },
+  { id: "klokke", navn: "Klokke", e: "🔔", pris: 40 },
+  { id: "toerklaede", navn: "Tørklæde", e: "🧣", pris: 80 },
+  { id: "lys", navn: "Lys i gevir", e: "✨", pris: 120 }
+];
+var chosenDeer = 0;
+var ownedDeer = [0];
+var boughtThings = [];
+var wornThings = [];
+var shopMsg = "";
+var shopMsgT = 0;
+
+var wolfTrips = [];
+var wolfSlowT = 0;
+var nextRiver = 120;
 
 var RADAR = { x: 930, y: 100, r: 78 };
 
@@ -37,6 +67,11 @@ var wolves = [{ dx: -90, phase: 0 }, { dx: 0, phase: 2 }, { dx: 90, phase: 4 }];
 function setup() {
   coins = load("penge", 0);
   record = load("rekord", 0);
+  chosenDeer = load("rensdyr", 0);
+  ownedDeer = load("ejerRensdyr", [0]);
+  boughtThings = load("koebt", []);
+  wornThings = load("paa", []);
+  if (!DEERS[chosenDeer] || ownedDeer.indexOf(chosenDeer) < 0) chosenDeer = 0;
   for (var i = 0; i < 8; i++) {
     trees.push({ x: 55, y: i * 110 });
     trees.push({ x: 969, y: i * 110 + 55 });
@@ -47,23 +82,25 @@ function setup() {
 
 function reset() {
   phase = "klar";
-  deer.x = 512; deer.jumpT = 0; deer.stumbleT = 0;
+  deer.x = 512; deer.jumpT = 0; deer.stumbleT = 0; deer.heading = 0;
   gap = 30; wolfSpeed = 9.2; metres = 0; coinsRun = 0;
   obstacles.length = 0; popups.length = 0; spawnIn = 1.2;
+  wolfTrips.length = 0; wolfSlowT = 0; nextRiver = random(90, 140);
   hornL.held = false; hornR.held = false; jumpDown = false;
 }
 
 function heldCount() { return (hornL.held ? 1 : 0) + (hornR.held ? 1 : 0); }
 
-function steering() {
-  var n = heldCount();
-  if (n === 0) return 0;
-  var dx = 0;
-  if (hornL.held) dx += hornL.x - hornL.gx;
-  if (hornR.held) dx += hornR.x - hornR.gx;
-  dx /= n;
-  if (n === 2) dx += ((hornL.gy - hornL.y) - (hornR.gy - hornR.y)) * 0.8;
-  return Math.max(-160, Math.min(160, dx));
+// Like a bicycle handlebar: push one horn forward and pull the other back to turn.
+function barAngle() {
+  var a = 0;
+  if (hornL.held && hornR.held) {
+    var before = Math.atan2(hornR.gy - hornL.gy, hornR.gx - hornL.gx);
+    var now = Math.atan2(hornR.y - hornL.y, hornR.x - hornL.x);
+    a = (now - before) * 2.5;
+  } else if (hornL.held) a = (hornL.gy - hornL.y) / 150;
+  else if (hornR.held) a = (hornR.y - hornR.gy) / 150;
+  return Math.max(-0.7, Math.min(0.7, a));
 }
 
 function speedFactor() {
@@ -81,11 +118,13 @@ function update(dt) {
   var deerSpeed = 10 * f;
   metres += deerSpeed * dt;
   wolfSpeed += 0.015 * dt;
-  gap += (deerSpeed - wolfSpeed) * dt;
+  if (wolfSlowT > 0) wolfSlowT -= dt;
+  gap += (deerSpeed - wolfSpeed * (wolfSlowT > 0 ? 0.4 : 1)) * dt;
   if (gap > MAX_GAP) gap = MAX_GAP;
   if (gap <= 0) { caught(); return; }
 
-  deer.x += steering() * 4 * dt;
+  deer.heading += (barAngle() - deer.heading) * Math.min(1, dt * 6);
+  deer.x += Math.sin(deer.heading) * 650 * dt;
   deer.x = Math.max(185, Math.min(839, deer.x));
   if (deer.jumpT > 0) deer.jumpT -= dt;
   if (deer.stumbleT > 0) deer.stumbleT -= dt;
@@ -101,6 +140,11 @@ function update(dt) {
     if (marks[i].y > 780) { marks[i].y -= 800; marks[i].x = random(170, 854); }
   }
 
+  if (metres >= nextRiver) {
+    nextRiver = metres + random(110, 190);
+    obstacles.push({ kind: "flod", x: 512, y: -70, done: false });
+    spawnIn = Math.max(spawnIn, 0.8);
+  }
   spawnIn -= dt * f;
   if (spawnIn <= 0) {
     spawnIn = random(0.9, 1.6) / (1 + metres / 3000);
@@ -111,19 +155,32 @@ function update(dt) {
   for (i = obstacles.length - 1; i >= 0; i--) {
     var o = obstacles[i];
     o.y += scroll * dt;
-    var half = o.kind === "stamme" ? 85 : 40;
+    var river = o.kind === "flod";
+    var half = river ? 2000 : o.kind === "stamme" ? 85 : 40;
     if (!o.done && Math.abs(o.y - deer.y) < 30 && Math.abs(o.x - deer.x) < half + 25) {
       o.done = true;
+      wolfTrips.push({ wait: gap / 10, slow: river ? 1.8 : 1 });
       if (deer.jumpT > 0) {
-        coinsRun += 5;
-        popups.push({ x: o.x, y: o.y - 40, life: 1 });
+        var won = river ? 10 : 5;
+        coinsRun += won;
+        popups.push({ x: river ? deer.x : o.x, y: deer.y - 70, life: 1, txt: "+" + won + " 💰", color: "#b7791f" });
         sfx("mont");
       } else {
-        deer.stumbleT = 1;
-        sfx("bump");
+        deer.stumbleT = river ? 1.6 : 1;
+        if (river) popups.push({ x: deer.x, y: deer.y - 70, life: 1, txt: "💦 Plask!", color: "#2b6cb0" });
+        sfx(river ? "boing" : "bump");
       }
     }
     if (o.y > 820) obstacles.splice(i, 1);
+  }
+
+  for (i = wolfTrips.length - 1; i >= 0; i--) {
+    wolfTrips[i].wait -= dt;
+    if (wolfTrips[i].wait <= 0) {
+      wolfSlowT = Math.max(wolfSlowT, wolfTrips[i].slow);
+      popups.push({ x: RADAR.x - 20, y: RADAR.y + RADAR.r + 60, life: 1.2, txt: "🐺 snublede!", color: "#2f855a" });
+      wolfTrips.splice(i, 1);
+    }
   }
 
   for (i = popups.length - 1; i >= 0; i--) {
@@ -171,28 +228,31 @@ function line(x1, y1, x2, y2, width, color) {
 function draw() {
   clear(theme.snow);
   var i;
+  if (phase === "butik") { drawShop(); return; }
   for (i = 0; i < marks.length; i++) box(marks[i].x, marks[i].y, 6, 26, "#d6e6f5");
   box(0, 0, 150, 768, "#dfeaf3");
   box(874, 0, 150, 768, "#dfeaf3");
+  for (i = 0; i < obstacles.length; i++) if (obstacles[i].kind === "flod") drawRiver(obstacles[i].y);
   for (i = 0; i < trees.length; i++) emoji("🌲", trees[i].x, trees[i].y, 90);
 
-  for (i = 0; i < obstacles.length; i++) drawObstacle(obstacles[i]);
+  for (i = 0; i < obstacles.length; i++) if (obstacles[i].kind !== "flod") drawObstacle(obstacles[i]);
 
   drawWolves();
   drawSquirrel(deer.x - 165, deer.y - 30 + Math.sin(t * 2.2) * 14);
   drawWeasel(deer.x + 125, deer.y + 40);
   drawDeer();
 
-  for (i = 0; i < popups.length; i++) text("+5 💰", popups[i].x, popups[i].y, 40, "#b7791f");
+  for (i = 0; i < popups.length; i++) text(popups[i].txt, popups[i].x, popups[i].y, 40, popups[i].color);
 
   drawHud();
   drawControls();
 
   if (phase === "klar") {
-    box(212, 150, 600, 200, "rgba(30,58,95,0.85)");
-    text("🐺 Løb fra ulvene!", 512, 200, 54, "#fff");
-    text("👆 Hold på hornene for at løbe", 512, 262, 34, theme.accent);
-    text("Hop over ting og få 💰", 512, 312, 34, "#ffd34e");
+    box(212, 120, 600, 300, "rgba(30,58,95,0.88)");
+    text("🐺 Løb fra ulvene!", 512, 170, 54, "#fff");
+    text("👆 Hold på hornene for at løbe", 512, 232, 34, theme.accent);
+    text("Hop over ting og floder og få 💰", 512, 284, 34, "#ffd34e");
+    drawButton(SHOP_BTN, "🛒 Butik", "#d69e2e");
   }
   if (phase === "fanget") drawCaught();
 }
@@ -219,18 +279,61 @@ function drawDeer() {
   ctx.save();
   ctx.translate(x, y - lift * 30);
   ctx.scale(s, s);
-  if (deer.stumbleT > 0) ctx.rotate(Math.sin(t * 30) * 0.12);
-  var leg = lift > 0 ? 0 : Math.sin(t * 14) * 10;
-  ellipse(-30, -28 + leg, 8, 14, "#4a2f17");
-  ellipse(30, -28 - leg, 8, 14, "#4a2f17");
-  ellipse(-28, 30 - leg, 8, 14, "#4a2f17");
-  ellipse(28, 30 + leg, 8, 14, "#4a2f17");
-  ellipse(0, 0, 34, 56, "#8b5a2b");
-  ellipse(0, 40, 22, 16, "#f3ead8");
-  ellipse(0, -62, 20, 26, "#9c6a38");
-  circle(0, -86, 9, "#2b1a0c");
-  drawAntlers(0, -66, 1);
+  ctx.rotate(deer.heading * 0.8 + (deer.stumbleT > 0 ? Math.sin(t * 30) * 0.12 : 0));
+  drawDeerBody(DEERS[chosenDeer], wornThings, lift > 0 ? 0 : Math.sin(t * 14) * 10);
   ctx.restore();
+}
+
+function wears(id, list) { return list.indexOf(id) >= 0; }
+
+function drawDeerBody(skin, things, leg) {
+  if (wears("kane", things)) {
+    line(-18, 30, -34, 84, 4, "#f6c453");
+    line(18, 30, 34, 84, 4, "#f6c453");
+    box(-46, 84, 92, 74, "#c53030");
+    box(-36, 100, 72, 22, "#7a1f1f");
+    line(-52, 80, -52, 166, 6, "#f6c453");
+    line(52, 80, 52, 166, 6, "#f6c453");
+  }
+  ellipse(-24, -24 + leg, 7, 12, "#4a2f17");
+  ellipse(24, -24 - leg, 7, 12, "#4a2f17");
+  ellipse(-22, 24 - leg, 7, 12, "#4a2f17");
+  ellipse(22, 24 + leg, 7, 12, "#4a2f17");
+  ellipse(0, 0, 28, 44, skin.body);
+  if (skin.spots) {
+    circle(-10, -8, 5, skin.spots);
+    circle(9, 6, 5, skin.spots);
+    circle(-6, 18, 4, skin.spots);
+  }
+  ellipse(0, 34, 17, 12, "#f3ead8");
+  if (wears("toerklaede", things)) {
+    ellipse(0, -28, 26, 9, "#e53e3e");
+    box(10, -28, 10, 28, "#e53e3e");
+  }
+  ellipse(0, -50, 26, 28, skin.head);
+  circle(0, -76, 9, skin.nose);
+  if (wears("klokke", things)) emoji("🔔", 0, -24, 26);
+  drawAntlers(0, -58, 0.6);
+  if (wears("hue", things)) {
+    circle(0, -48, 17, "#d62828");
+    circle(0, -30, 7, "#ffffff");
+  }
+  if (wears("lys", things)) {
+    var on = Math.floor(t * 4) % 2;
+    circle(-26, -94, 6, on ? "#ffd34e" : "#ff5a5a");
+    circle(26, -94, 6, on ? "#ff5a5a" : "#ffd34e");
+    circle(-40, -81, 6, on ? "#7ee081" : "#9fd3ff");
+    circle(40, -81, 6, on ? "#9fd3ff" : "#7ee081");
+  }
+}
+
+function drawRiver(y) {
+  box(0, y - 58, 1024, 116, "#c9dcea");
+  box(0, y - 48, 1024, 96, "#3b82c4");
+  for (var i = 0; i < 6; i++) {
+    var rx = ((i * 190 + t * 60) % 1100) - 60;
+    box(rx, y - 20 + (i % 2) * 30, 70, 6, "#8cc4ef");
+  }
 }
 
 function drawAntlers(x, y, k) {
@@ -296,7 +399,10 @@ function drawWolves() {
   if (wy > 820) return;
   for (var i = 0; i < wolves.length; i++) {
     var w = wolves[i];
-    emoji("🐺", deer.x + w.dx, wy + Math.sin(t * 9 + w.phase) * 8 + Math.abs(w.dx) * 0.3, 90);
+    var wx = deer.x + w.dx;
+    var y = wy + Math.sin(t * 9 + w.phase) * 8 + Math.abs(w.dx) * 0.3;
+    emoji("🐺", wx, y, 90);
+    if (wolfSlowT > 0) emoji("💫", wx, y - 55, 40);
   }
 }
 
@@ -319,8 +425,8 @@ function drawHud() {
 }
 
 function drawGrip(grip, horn, left) {
-  var x = grip.x, y = grip.y;
-  if (horn.held) { x += horn.x - horn.gx; y += horn.y - horn.gy; }
+  var x = horn.held ? horn.x : grip.x;
+  var y = horn.held ? horn.y : grip.y;
   var pulse = horn.held ? 0 : Math.sin(t * 4) * 6;
   circle(x, y, 95 + pulse, horn.held ? "rgba(159,211,255,0.55)" : "rgba(30,58,95,0.35)");
   var k = left ? -1 : 1;
@@ -347,9 +453,97 @@ function drawCaught() {
   text("Du løb " + Math.floor(metres) + " m", 512, 275, 40, theme.accent);
   text("🏆 Rekord: " + record + " m", 512, 330, 36, "#ffd34e");
   text("💰 +" + coinsRun + "   (i alt " + coins + ")", 512, 395, 36, "#ffd34e");
-  var b = AGAIN_BTN;
-  box(b.x, b.y, b.w, b.h, "#38a169");
-  text("🔁 Løb igen", b.x + b.w / 2, b.y + b.h / 2, 46, "#fff");
+  drawButton(AGAIN_BTN, "🔁 Løb igen", "#38a169");
+  drawButton(SHOP_BTN2, "🛒 Butik", "#d69e2e");
+}
+
+function drawButton(b, label, color) {
+  box(b.x, b.y, b.w, b.h, color);
+  text(label, b.x + b.w / 2, b.y + b.h / 2, 42, "#fff");
+}
+
+// ---------- shop ----------
+
+function deerTile(i) { return { x: 37 + i * 160, y: 140, w: 150, h: 180 }; }
+function thingTile(i) { return { x: 47 + i * 190, y: 400, w: 170, h: 190 }; }
+
+function drawShop() {
+  clear(theme.background);
+  text("🛒 Butik", 512, 48, 56, "#fff");
+  text("💰 " + coins, 790, 48, 44, "#ffd34e");
+  drawButton(CLOSE_BTN, "✖️", "#2a4d78");
+  text("🦌 Rensdyr", 512, 112, 34, theme.accent);
+  var i, b;
+  for (i = 0; i < DEERS.length; i++) {
+    b = deerTile(i);
+    var mine = ownedDeer.indexOf(i) >= 0;
+    box(b.x, b.y, b.w, b.h, i === chosenDeer ? "#38a169" : "#2a4d78");
+    ctx.save();
+    ctx.translate(b.x + b.w / 2, b.y + 86);
+    ctx.scale(0.75, 0.75);
+    drawDeerBody(DEERS[i], [], 0);
+    ctx.restore();
+    text(DEERS[i].navn, b.x + b.w / 2, b.y + 140, 28, "#fff");
+    text(i === chosenDeer ? "✅" : mine ? "Vælg" : "💰 " + DEERS[i].pris, b.x + b.w / 2, b.y + 166, 26, "#ffd34e");
+  }
+  text("🎁 Ting til rensdyret", 512, 372, 34, theme.accent);
+  for (i = 0; i < THINGS.length; i++) {
+    b = thingTile(i);
+    var th = THINGS[i];
+    var bought = boughtThings.indexOf(th.id) >= 0;
+    var on = wornThings.indexOf(th.id) >= 0;
+    box(b.x, b.y, b.w, b.h, on ? "#38a169" : "#2a4d78");
+    emoji(th.e, b.x + b.w / 2, b.y + 70, 76);
+    text(th.navn, b.x + b.w / 2, b.y + 135, 28, "#fff");
+    text(on ? "✅ På" : bought ? "Tag på" : "💰 " + th.pris, b.x + b.w / 2, b.y + 170, 26, "#ffd34e");
+  }
+  if (shopMsgT > t) text(shopMsg, 512, 612, 32, "#ffb4b4");
+  drawButton(RUN_BTN, "🦌 Løb!", "#38a169");
+}
+
+function shopTap(x, y) {
+  if (inBox(x, y, CLOSE_BTN) || inBox(x, y, RUN_BTN)) { reset(); sfx("klik"); return; }
+  var i;
+  for (i = 0; i < DEERS.length; i++) {
+    if (!inBox(x, y, deerTile(i))) continue;
+    if (ownedDeer.indexOf(i) < 0) {
+      if (!pay(DEERS[i].pris)) return;
+      ownedDeer.push(i);
+      save("ejerRensdyr", ownedDeer);
+    } else sfx("klik");
+    chosenDeer = i;
+    save("rensdyr", chosenDeer);
+    return;
+  }
+  for (i = 0; i < THINGS.length; i++) {
+    if (!inBox(x, y, thingTile(i))) continue;
+    var id = THINGS[i].id;
+    if (boughtThings.indexOf(id) < 0) {
+      if (!pay(THINGS[i].pris)) return;
+      boughtThings.push(id);
+      save("koebt", boughtThings);
+      wornThings.push(id);
+    } else {
+      var at = wornThings.indexOf(id);
+      if (at >= 0) wornThings.splice(at, 1); else wornThings.push(id);
+      sfx("klik");
+    }
+    save("paa", wornThings);
+    return;
+  }
+}
+
+function pay(price) {
+  if (coins < price) {
+    shopMsg = "Du mangler " + (price - coins) + " 💰 — hop over flere ting!";
+    shopMsgT = t + 2;
+    sfx("bump");
+    return false;
+  }
+  coins -= price;
+  save("penge", coins);
+  sfx("mont");
+  return true;
 }
 
 // ---------- touch ----------
@@ -368,10 +562,13 @@ function nearestHeld(x, y) {
 }
 
 function onTap(x, y) {
+  if (phase === "butik") { shopTap(x, y); return; }
   if (phase === "fanget") {
     if (inBox(x, y, AGAIN_BTN)) { reset(); sfx("klik"); }
+    if (inBox(x, y, SHOP_BTN2)) { phase = "butik"; sfx("klik"); }
     return;
   }
+  if (phase === "klar" && inBox(x, y, SHOP_BTN)) { phase = "butik"; sfx("klik"); return; }
   if (inBox(x, y, JUMP_BTN)) { jumpDown = true; jump(); return; }
   if (y < 420) return;
   if (x < 512 && !hornL.held) grab(hornL, x, y);
