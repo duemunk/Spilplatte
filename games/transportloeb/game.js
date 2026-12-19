@@ -45,8 +45,21 @@ var CARS = [
   { e: "🚇", n: "Metro",      d: "Metro under jorden. Hurtig tunnelbane.",               speed: 205, accel: 330, stunt: "nitro" },
   { e: "✈️", n: "Fly",        d: "Fly i himlen. Suser over alt!",                        speed: 220, accel: 350, stunt: "nitro" },
   { e: "🚁", n: "Helikopter", d: "Helikopter. Kan svæve og boost!",                      speed: 210, accel: 340, stunt: "nitro" },
-  { e: "🚀", n: "Raket",      d: "Raket. Rumfart — den hurtigste!",                      speed: 232, accel: 370, stunt: "nitro" }
+  { e: "🚀", n: "Raket",      d: "Raket. Rumfart — den hurtigste!",                      speed: 232, accel: 370, stunt: "nitro" },
+  { e: "🐎", n: "Hest",       d: "Rid på en hest. Den hopper over alt!",                 speed: 210, accel: 340, stunt: "hop", dyr: true },
+  { e: "🦄", n: "Enhjørning", d: "Magisk enhjørning med glitter-fart!",                 speed: 220, accel: 350, stunt: "nitro", dyr: true },
+  { e: "🐪", n: "Kamel",      d: "Kamel fra ørkenen. Sej og stærk.",                     speed: 190, accel: 290, stunt: "hop", dyr: true },
+  { e: "🐘", n: "Elefant",    d: "Kæmpe elefant. Tramper af sted!",                      speed: 180, accel: 260, stunt: "nitro", dyr: true },
+  { e: "🦒", n: "Giraf",      d: "Giraf med lang hals. Ser langt frem.",                 speed: 195, accel: 300, stunt: "hop", dyr: true },
+  { e: "🦓", n: "Zebra",      d: "Stribet zebra. Hurtig på savannen.",                   speed: 212, accel: 340, stunt: "hop", dyr: true },
+  { e: "🐅", n: "Tiger",      d: "Vild tiger. Springer langt!",                          speed: 222, accel: 360, stunt: "hop", dyr: true },
+  { e: "🦘", n: "Kænguru",    d: "Kænguru. Den er god til at hoppe!",                    speed: 205, accel: 330, stunt: "hop", dyr: true },
+  { e: "🐢", n: "Skildpadde", d: "Langsom skildpadde — men med raket-nitro!",            speed: 160, accel: 240, stunt: "nitro", dyr: true },
+  { e: "🐄", n: "Ko",         d: "Muuuh! En ko på vejen.",                               speed: 185, accel: 280, stunt: "hop", dyr: true },
+  { e: "🦖", n: "Dinosaur",   d: "T-rex! Brøler og stormer frem.",                       speed: 218, accel: 350, stunt: "nitro", dyr: true },
+  { e: "🐉", n: "Drage",      d: "Drage der flyver og spyr ild-nitro!",                  speed: 228, accel: 365, stunt: "nitro", dyr: true }
 ];
+var showDyr = false;
 
 // ---- Bane (vejen) ----
 var TRACK = [
@@ -78,6 +91,8 @@ var countdown = 0;
 var lastCountNum = 4;
 var goT = 0;
 var resultWin = false;
+var atGoal = false;
+var WIN_BTN = { x: 512, y: 300, w: 360, h: 110 };
 var time = 0;
 
 // ---- 8-knapper (cirkel) ----
@@ -149,7 +164,7 @@ function distToTrack(x, y) {
 }
 
 function matches(car, q) {
-  if (!q) return true;
+  if (!q) return !car.dyr === !showDyr;
   return car.n.toLowerCase().indexOf(q.toLowerCase()) >= 0;
 }
 
@@ -169,8 +184,23 @@ function setup() {
   query = "";
   var saved = load("valgt", 0);
   selected = (typeof saved === "number" && saved >= 0 && saved < CARS.length) ? saved : 0;
+  showDyr = !!CARS[selected].dyr;
 
-  // Forhindringer (🚧) langs vejen
+  buildObstacles();
+}
+
+function newTrack() {
+  var leftFirst = Math.random() < 0.5;
+  TRACK[0] = { x: Math.round(random(420, 600)), y: 470 };
+  for (var i = 1; i < TRACK.length - 1; i++) {
+    var left = (i % 2 === 1) === leftFirst;
+    TRACK[i] = { x: Math.round(left ? random(190, 360) : random(660, 830)), y: 470 - i * 80 };
+  }
+  TRACK[TRACK.length - 1] = { x: Math.round(random(400, 620)), y: 70 };
+  buildObstacles();
+}
+
+function buildObstacles() {
   obstacles = [];
   var spots = [1, 2, 3, 4];
   for (var s = 0; s < spots.length; s++) {
@@ -186,12 +216,14 @@ function setup() {
 }
 
 function startRace() {
+  var oldAi = aiCar;
   hero.x = TRACK[0].x;
   hero.y = TRACK[0].y;
   hero.speed = 0;
   hero.wp = 1;
   aiCar = Math.floor(random(0, CARS.length));
-  if (aiCar === selected) aiCar = (aiCar + 1) % CARS.length;
+  while (!CARS[aiCar].dyr !== !CARS[selected].dyr) aiCar = (aiCar + 1) % CARS.length;
+  while (aiCar === selected || aiCar === oldAi) aiCar = (aiCar + 1) % CARS.length;
   ai.x = TRACK[0].x;
   ai.y = TRACK[0].y;
   ai.wp = 1;
@@ -204,6 +236,7 @@ function startRace() {
   countdown = 3.0;
   lastCountNum = 4;
   goT = 0;
+  atGoal = false;
   phase = "countdown";
   sfx("klik");
 }
@@ -244,7 +277,9 @@ function update(dt) {
   var onRoad = distToTrack(hero.x, hero.y) <= ROAD_W / 2;
   var cap = onRoad ? top : top * 0.4;
 
-  if (heldDir) {
+  if (atGoal) {
+    hero.speed = 0;
+  } else if (heldDir) {
     hero.speed = Math.min(cap, hero.speed + acc * dt);
   } else {
     hero.speed = Math.max(0, hero.speed - 420 * dt);
@@ -273,9 +308,10 @@ function update(dt) {
       if (hero.wp < TRACK.length) sfx("klik");
     }
   }
-  if (hero.wp >= TRACK.length) {
-    finishRace(true);
-    return;
+  if (hero.wp >= TRACK.length && !atGoal) {
+    atGoal = true;
+    heldDir = null;
+    sfx("mont");
   }
 
   // Forhindringer (ikke under hop)
@@ -349,7 +385,7 @@ function draw() {
 function drawGarage() {
   clear(theme.grass);
 
-  text("🏁 Vælg dit køretøj", W / 2, 40, 44, theme.text);
+  text(showDyr ? "🐎 Vælg dit dyr" : "🏁 Vælg dit køretøj", W / 2, 40, 44, theme.text);
 
   // Søgebar
   rrect(250, 68, W - 310, 56, 16, theme.panel);
@@ -358,7 +394,7 @@ function drawGarage() {
     textL(query, 314, 96, 34, theme.text);
     emoji("✖️", W - 92, 96, 30);
   } else {
-    textL("Søg efter køretøj…", 314, 96, 30, theme.dim);
+    textL("Søg efter køretøj eller dyr…", 314, 96, 30, theme.dim);
   }
 
   // Gitter
@@ -389,14 +425,19 @@ function drawGarage() {
   rrect(W / 2 - 160, 660, 320, 76, 20, theme.button);
   text("🏁 Kør!", W / 2, 698, 40, "#ffffff");
 
-  text("Tryk på et køretøj for at vælge · 🔍 for at søge", W / 2, 752, 20, "#3c5a1e");
+  rrect(60, 660, 250, 76, 20, showDyr ? theme.panel : theme.accent);
+  text("🚗 Køretøjer", 185, 698, 30, showDyr ? "#ffffff" : theme.dark);
+  rrect(W - 310, 660, 250, 76, 20, showDyr ? theme.accent : theme.panel);
+  text("🐎 Dyr", W - 185, 698, 30, showDyr ? theme.dark : "#ffffff");
+
+  text("Tryk for at vælge · 🔍 for at søge", W / 2, 752, 20, "#3c5a1e");
 }
 
 // ---- Søgeskærm ----
 function drawSoeg() {
   clear(theme.grass);
 
-  text("🔍 Søg efter køretøj", W / 2, 40, 42, theme.text);
+  text("🔍 Søg", W / 2, 40, 42, theme.text);
 
   rrect(250, 70, W - 310, 58, 16, theme.panel);
   emoji("🔍", 282, 99, 34);
@@ -404,7 +445,7 @@ function drawSoeg() {
   textL(query + cursor, 314, 99, 36, theme.text);
 
   var list = filtered();
-  text(list.length + " køretøjer", W / 2, 156, 26, theme.dim);
+  text(list.length + " fundet", W / 2, 156, 26, theme.dim);
 
   for (var r = 0; r < KB.length; r++) {
     var row = KB[r];
@@ -526,6 +567,13 @@ function drawHud() {
 
   drawStuntButton();
 
+  if (atGoal) {
+    var pulse = 1 + Math.sin(time * 6) * 0.04;
+    var bw = WIN_BTN.w * pulse, bh = WIN_BTN.h * pulse;
+    rrect(WIN_BTN.x - bw / 2, WIN_BTN.y - bh / 2, bw, bh, 26, theme.accent);
+    text("🏆 Jeg vandt!", WIN_BTN.x, WIN_BTN.y, 46, theme.dark);
+    text("Tryk hurtigt, før AI'en når i mål!", WIN_BTN.x, WIN_BTN.y + 80, 24, theme.text);
+  }
   if (goT > 0) text("GÅ!", W / 2, H / 2 - 60, 90, theme.accent);
   if (phase === "countdown") {
     var n = Math.ceil(countdown);
@@ -592,10 +640,12 @@ function drawResult() {
     emoji("💨", W / 2, 200, 120);
     text("AI'en vandt — prøv igen!", W / 2, 320, 48, theme.text);
   }
-  rrect(W / 2 - 320, 420, 300, 84, 20, theme.button);
-  text("🔁 Kør igen", W / 2 - 170, 462, 34, "#ffffff");
-  rrect(W / 2 + 20, 420, 300, 84, 20, theme.panel);
-  text("🔧 Garage", W / 2 + 170, 462, 34, "#ffffff");
+  rrect(W / 2 - 430, 420, 270, 84, 20, theme.button);
+  text("🔁 Kør igen", W / 2 - 295, 462, 32, "#ffffff");
+  rrect(W / 2 - 135, 420, 270, 84, 20, theme.player);
+  text("🗺️ Ny bane", W / 2, 462, 32, "#ffffff");
+  rrect(W / 2 + 160, 420, 270, 84, 20, theme.panel);
+  text("🔧 Garage", W / 2 + 295, 462, 32, "#ffffff");
 }
 
 // ============================================================
@@ -636,8 +686,10 @@ function garageTap(x, y) {
       return;
     }
   }
-  if (x >= W / 2 - 160 && x <= W / 2 + 160 && y >= 660 && y <= 736) {
-    startRace();
+  if (y >= 660 && y <= 736) {
+    if (x >= W / 2 - 160 && x <= W / 2 + 160) { startRace(); return; }
+    if (x >= 60 && x <= 310 && showDyr) { showDyr = false; query = ""; sfx("pop"); return; }
+    if (x >= W - 310 && x <= W - 60 && !showDyr) { showDyr = true; query = ""; sfx("pop"); return; }
   }
 }
 
@@ -668,6 +720,10 @@ function loebTap(x, y) {
     heldDir = null;
     return;
   }
+  if (atGoal && Math.abs(x - WIN_BTN.x) <= WIN_BTN.w / 2 && Math.abs(y - WIN_BTN.y) <= WIN_BTN.h / 2) {
+    finishRace(true);
+    return;
+  }
   var bx = W - 120, by = H - 130;
   if (distance(x, y, bx, by) <= 60) { triggerStunt(); return; }
   loebPress(x, y);
@@ -684,6 +740,8 @@ function loebPress(x, y) {
 }
 
 function resultatTap(x, y) {
-  if (x >= W / 2 - 320 && x <= W / 2 - 20 && y >= 420 && y <= 504) { startRace(); return; }
-  if (x >= W / 2 + 20 && x <= W / 2 + 320 && y >= 420 && y <= 504) { phase = "garage"; }
+  if (y < 420 || y > 504) return;
+  if (x >= W / 2 - 430 && x <= W / 2 - 160) { startRace(); return; }
+  if (x >= W / 2 - 135 && x <= W / 2 + 135) { newTrack(); startRace(); return; }
+  if (x >= W / 2 + 160 && x <= W / 2 + 430) { phase = "garage"; }
 }
